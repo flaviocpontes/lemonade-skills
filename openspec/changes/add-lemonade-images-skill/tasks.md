@@ -1,0 +1,67 @@
+## 1. Scaffold and shared contract
+
+- [x] 1.1 Create `skills/lemonade-images/` with `scripts/`, `references/` and `tests/`; verify `ls skills/lemonade-images` shows the three directories
+- [x] 1.2 Write the shared conformance case file `tests/cases.json` covering: `models` (default, `--all`, `--json`), `generate` (minimal body, every sampling option, `--prompt-file`, each validation failure), `edit` (single reference, two references in order, `mask`, no reference, unsupported format, missing file, JPEG mask, `--out` with `--n` above 1), `variation` (request shape, `--size` with `--n 2`, two images returned, more than one `--image`, a sampling option, a prompt option), `upscale` (JSON body carrying the file's bytes, a JPEG source, `--size` or `--n` given, a missing file), response handling (one image, three images, no usable image) and errors (404, 400, connection refused); verify it parses with both `python3 -m json.tool` and `node -e "JSON.parse(require('fs').readFileSync(process.argv[1]))"` and that every case names its CLI arguments, mock response and expected normalized request
+
+## 2. Python client
+
+- [x] 2.1 Write the conformance runner `tests/conformance.py` on `unittest` with a standard-library mock server that executes every installed runtime's client as a subprocess and turns the missing one into skips; verify `python3 -B -m unittest discover -s skills/lemonade-images/tests -p conformance.py` runs and reports missing-client failures cleanly instead of crashing
+- [x] 2.2 Implement argument parsing and local validation in `scripts/lemonade_images.py` (prompt option exclusivity, required `--model`, `--size`/`--steps`/`--cfg`/`--seed`/`--n` ranges, `--out` only with `--n 1`, reference and mask file checks by magic bytes, `variation` and `upscale` taking exactly one `--image` and no prompt or sampling options) so every validation case exits 2 with empty stdout; verify the mock server receives zero requests for each of those cases
+- [x] 2.3 Implement `models` (`GET /v1/models`, `show_all` with `--all`, default filter to downloaded models with an `image`, `edit` or `upscaling` label, `--json` array with `id`, `recipe`, `size`, `labels`, `downloaded`, `recipe_options`); verify the `models` conformance cases pass
+- [x] 2.4 Implement `generate` (JSON body with only the given options, `response_format` `b64_json`, file writing, one absolute path per line, `--json` object with PNG dimensions, default names `lemonade-generate-<UTC timestamp>-<index>.png`); verify the `generate` and response-handling conformance cases pass
+- [x] 2.5 Implement `edit` (hand-built multipart; `image` for one reference, repeated `image[]` in command-line order for several, `mask` last; base file names and content types from the magic-byte check; text fields in the fixed order `model`, `prompt`, `size`, `steps`, `cfg_scale`, `seed`, `n`, `response_format`); verify the `edit` conformance cases pass with the captured parts in the expected order and names
+- [x] 2.6 Implement `variation` (the `edit` multipart builder without a prompt; text fields in the order `model`, `size`, `n`, `response_format`, then exactly one `image` part; exactly one `--image` accepted); verify the `variation` conformance cases pass, including the two-image case with `--n 2`
+- [x] 2.7 Implement `upscale` (JSON body of exactly `model` and the base64-encoded file bytes; always one output image; `--json` reports the resulting dimensions); verify the `upscale` conformance cases pass
+- [x] 2.8 Implement error handling (non-2xx to `ERROR: <status> <METHOD> <path>: <body truncated at 2000 characters>` with exit 1; network failure and timeout to `ERROR: ...` with exit 1; stdout always empty on failure; no partial file left behind); verify the error conformance cases pass
+
+## 3. Node.js client
+
+- [x] 3.1 Implement argument parsing and local validation in `scripts/lemonade_images.mjs` with a hand-written parser mirroring the same grammar; verify every validation case passes through the Python runner, exits 2 with empty stdout, and sends no request
+- [x] 3.2 Implement `models`; verify its conformance cases pass and its stdout is byte-identical to the Python client's for the same mock response
+- [x] 3.3 Implement `generate` using the global `fetch`; verify its conformance cases pass with byte-identical stdout and matching file names
+- [x] 3.4 Implement `edit` using the global `FormData` and `Blob`; verify its conformance cases pass with the same field order, part names, file order, file names and content types as the Python client
+- [x] 3.5 Implement `variation` with the same `FormData` path and no prompt; verify its conformance cases pass with the same field order and the single `image` part as the Python client
+- [x] 3.6 Implement `upscale`; verify its conformance cases pass with a request body byte-identical to the Python client's and identical stdout
+- [x] 3.7 Implement error handling with the same messages and exit codes; verify the error conformance cases pass with stderr equal to the Python client's apart from any OS-specific connection text
+- [x] 3.8 Write the second runner `tests/conformance.mjs` on `node --test` with a `node:http` mock server reading the same `cases.json`; verify `node --test skills/lemonade-images/tests/conformance.mjs` passes on this machine and reports the Python parity checks as skipped when `python3` is hidden from `PATH`
+- [x] 3.9 Confirm parity is enforced from both sides; verify both runners are green with Python 3.14 and Node 24 installed, and that the Python runner reports Node parity checks as skipped when `node` is hidden from `PATH`
+
+## 4. Self-containment checks
+
+- [x] 4.1 Audit `scripts/lemonade_images.py` for third-party imports by checking every imported module against `sys.stdlib_module_names`; verify the audit prints nothing, and that a copy of the file alone in an empty temporary directory completes a `models` call against the mock server
+- [x] 4.2 Audit `scripts/lemonade_images.mjs` so every import specifier starts with `node:` and the skill has no `package.json` or `node_modules`; verify the audit prints nothing, and that a copy of the file alone in an empty temporary directory completes a `models` call against the mock server
+- [x] 4.3 Confirm the runtime floors stated in SKILL.md are honest: verify the Python file compiles under `python3 -W error` with no syntax newer than 3.8 (no `match`, no `X | Y` annotations) and the Node file uses no API newer than Node 18, by review, and record in `references/image-api.md` that only Python 3.14 and Node 24 were executed
+
+## 5. Live probes against the Lemonade server
+
+- [x] 5.1 Run `models` with both clients against the live server; verify both print the same listing of `edit`-capable and `upscaling` models and record the output in `references/image-api.md` as verified on that server version
+- [x] 5.2 Probe `--n 2` on a `thenoise` edit model (for example `Qwen-Image-2.1-Turbo-INT8`); verify whether two images come back, and record the outcome as verified or unverified in `references/image-api.md`
+- [x] 5.3 Probe `--mask` with a PNG mask on a `thenoise` edit model; verify whether the masked region is the only one changed, and record the outcome with its status
+- [x] 5.4 Probe size inference by running `edit` without `--size` on a non-square reference; verify the `--json` width and height against the first reference's dimensions and the model's `soft_pixel_cap`, and record the result
+- [x] 5.5 Run `variation` with both clients on `Flux-2-Klein-9B-GGUF` with `--n 2`; verify both return two images with the same stdout shape, and record in `references/image-api.md` that `thenoise` models refuse the route and that a model unable to serve it can reset the backend
+- [x] 5.6 Run `upscale` with both clients on `RealESRGAN-x4plus` with a 256 by 256 source; verify both report 1024 by 1024 through `--json` within a few seconds, and record the result
+- [x] 5.7 Run the single-reference, two-reference, variation and upscale examples written in SKILL.md verbatim with both clients against the live server; verify both clients produce the expected image files and the same stdout shape; if the server is unreachable, mark every item in this group as unverified in the reference document instead of guessing
+
+## 6. Documentation
+
+- [x] 6.1 Write `references/image-api.md` with endpoint and parameter tables, response and error shapes, the reference-passing rules, a per-model-family prompt-wording table with a verification-status column, per-model settings guidance including the empty-`recipe_options` fallback of 20 steps and guidance 7.0, the variation route (which models serve it, that it re-renders details, that it has no seed, the watchdog-reset risk), upscaling (the `upscaling` label, the factor being set by the model, the unexposed TheNoise-only `upscale_factor`), the note that JPEG is accepted on the two endpoints documented as PNG-only, server behaviors (auto-load latency, single-slot eviction, cached identical requests) and known limits (non-ASCII file names, whole files in memory, runtime floors); verify every wording row has a status and the document names the server version and date it reflects
+- [x] 6.2 Write `SKILL.md` with frontmatter (`name`, trigger-rich `description`), the runtime-selection snippet honoring `LEMONADE_SKILL_RUNTIME` with Python first and Node as fallback, the command reference for all five commands, and the image-passing rules each with its reason; verify it stays under 500 lines and that the snippet picks the Python client with only `python3` on `PATH`, the Node client with only `node`, and reports a mismatch when `LEMONADE_SKILL_RUNTIME` names an absent runtime
+
+## 7. Install on this machine
+
+- [x] 7.1 Create the symlink `~/.config/opencode/skills/lemonade-images` pointing at `<repo>/skills/lemonade-images`; verify `ls -l` shows the link and a `models` call succeeds when run through the symlinked path
+- [x] 7.2 Verify OpenCode loads the skill through the symlink by starting a fresh session and confirming `lemonade-images` appears among the available skills; if it does not, copy the directory instead of symlinking and record in `references/image-api.md` which installation was used
+- [x] 7.3 Run both test suites one final time from the installed location; verify both are green and note the pass and skip counts in the change's completion summary
+
+## 8. Verification fixes
+
+Added on 2026-12-04 after `/opsx-verify`; each task is one finding from that report.
+
+- [x] 8.1 Reject abbreviated options in the Python client by setting `allow_abbrev=False` on every subparser of `scripts/lemonade_images.py`, so that `models --js` and `generate --mod M` fail with exit 2 exactly as they do in the Node.js client; verify with the cases `models-abbreviated-option`, `generate-abbreviated-model` and `generate-ambiguous-prefix` in both runners
+- [x] 8.2 Name the reason for a connection failure in words both clients share (`connection refused`, `host not found`, ...), building it in `scripts/lemonade_images.mjs` from the cause's code or nested errors, which is what Node reports for `localhost`, and in `scripts/lemonade_images.py` from the error's kind; verify with the exact-line cases `models-refused`, `generate-refused` and `models-refused-localhost`, and with the failure-reason checks in both runners
+- [x] 8.3 Correct the verification commands of tasks 2.1 and 3.8 to the commands that run the suites; verify that each corrected command reports a number of tests run greater than zero
+- [x] 8.4 Accept numbers only where both runtimes write them identically, in both clients: integers up to 9007199254740991 in size, `--cfg` and `LEMONADE_TIMEOUT` from 0.0001 up; verify with the cases `generate-seed-too-large`, `generate-steps-too-large`, `generate-cfg-tiny`, `generate-cfg-too-large`, `generate-number-limits`, `edit-cfg-exponent-notation` and `models-timeout-tiny`
+- [x] 8.5 Give a missing `--model` its own message pointing at the `models` command, by checking `--model`, `--image` and the prompt pair after parsing in one fixed order in both clients; verify with the cases `generate-no-model`, `edit-no-model-no-image`, `variation-no-model`, `generate-abbreviated-model` and `edit-no-image`
+- [x] 8.6 Cover what had no shipped test: the default-name collision (`generate-default-name-collision`), each client's configuration defaults and failure reasons (`PythonClientInternals` in `tests/conformance.py`, `node client internals` in `tests/conformance.mjs`), imports limited to each runtime's standard library (the same suites), and SKILL.md's runtime-selection snippet run as written (`RuntimeSelection` and `SKILL.md runtime selection`)
+- [x] 8.7 Bring the artifacts in line with the fixes: the spec (number ranges, the `--model` message, abbreviated options, the collision scenario, shared failure words, what the tests cover), the design (subparser abbreviations, the order of the required checks, number ranges, failure words, the extra checks) and the line estimate in its risks section; verify with `openspec validate add-lemonade-images-skill --strict`
+- [x] 8.8 Replace the symlink of task 7.1 with the installation that keeps the skill's files visible in OpenCode (settled with three installations side by side: a copy lists all files, a symlink lists none), and record it in `references/image-api.md`; verify by loading the installed skill, by running both suites from the installed location, and by comparing the copy with the repository

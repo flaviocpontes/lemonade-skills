@@ -1,0 +1,752 @@
+{
+  "_about": [
+    "Shared conformance cases for scripts/lemonade_images.py and scripts/lemonade_images.mjs.",
+    "Read by tests/conformance.py and tests/conformance.mjs; each runner executes every installed client against a local mock server and compares the result with `expect`.",
+    "",
+    "mock:   {\"images\": [fixture, ...]}            200, one data entry per fixture (image endpoints)",
+    "        {\"json\": {...}}                       200 with that JSON body (models)",
+    "        {\"status\": N, \"body\": \"raw text\"}    that status with that exact body",
+    "        {\"status\": N, \"body_repeat\": [s, n]}  that status with s repeated n times",
+    "        {\"status\": 200, \"raw_json\": \"...\"}   200 with that exact body",
+    "        {\"hang\": true}                        accepts the request and never answers",
+    "        {\"refused\": true}                     nothing listens on the URL",
+    "        {\"refused\": \"localhost\"}            nothing listens on a localhost port (a host with several addresses)",
+    "",
+    "tokens (resolved by the runners):",
+    "        fixture paths in args / env / stderr:  @png @png2 @png3 (PNG, IHDR 1x1 / 2x1 / 1x2), @big (PNG header, IHDR 1024x1024),",
+    "                                                @mask (PNG), @jpg @jpgmask (JPEG), @photo (PNG bytes named photo.jpg), @gif, @promptfile (prompt.txt)",
+    "        @url         the base URL the client was pointed at (no trailing slash)",
+    "        @out:<rel>   the absolute path of <rel> under the client's working directory",
+    "        @ts          a wildcard for a UTC timestamp YYYYMMDD-HHMMSS inside a default file name",
+    "        @ts0 @ts1 @ts2  a UTC second and the next two, as the clients write them (for pre_files and file names)",
+    "        @b64:<fx>    the base64 text of a fixture;  \"sha256\": \"<fixture>\"  its hex digest, or \"@pre\" for a pre-created file;",
+    "                     @x2000  two thousand x's",
+    "",
+    "expect: exit (required)",
+    "        request      normalized request: method, path, query, auth, and either json or multipart.",
+    "                     An object must match exactly. null means no request may be sent. Left out: a usage failure",
+    "                     (exit 2) must have sent nothing, any other failure exactly one request.",
+    "        stdout       exact lines   |   stdout_json   parsed JSON compared value by value",
+    "        error        usage failure: exit 2, usage text + \"error: <text>\"",
+    "        stderr       exact runtime error line (no trailing newline)   |   stderr_prefix   |   stderr_glob (\"*\" = one or more characters)",
+    "        files        files left in the working directory: name (may contain @ts or @ts0..2) and sha256 (fixture, \"@pre\" or hex)",
+    "        pre_files    files to create before the client runs (containing \"previous content\"); names may use @ts0 @ts1 @ts2",
+    "        body_contains substrings that must appear in a JSON request body"
+  ],
+  "cases": [
+    {
+      "name": "models-default",
+      "args": ["models"],
+      "mock": {"json": {"object": "list", "data": [
+        {"id": "Qwen-Image-2.1-Turbo-INT8", "recipe": "thenoise", "size": 16.1, "downloaded": true, "labels": ["image", "edit"], "recipe_options": {"cfg_scale": 1, "steps": 8}},
+        {"id": "RealESRGAN-x4plus", "recipe": "sd-cpp", "size": 0.062, "downloaded": true, "labels": ["upscaling", "on-demand", "image"], "recipe_options": {}},
+        {"id": "Remacri-4x-TheNoise", "recipe": "thenoise", "size": 0.07, "downloaded": false, "labels": ["upscaling"], "recipe_options": {}},
+        {"id": "Gemma-4-31B-it-GGUF", "recipe": "llamacpp", "size": 18.2, "downloaded": true, "labels": ["chat", "vision"], "recipe_options": {}},
+        {"id": "No-Size-Model", "recipe": "sd-cpp", "downloaded": true, "labels": ["image"], "recipe_options": {}}
+      ]}},
+      "expect": {
+        "exit": 0,
+        "request": {"method": "GET", "path": "/v1/models", "query": null, "auth": null},
+        "stdout": [
+          "* Qwen-Image-2.1-Turbo-INT8                    thenoise      16.1GB  [image,edit]",
+          "* RealESRGAN-x4plus                            sd-cpp       0.062GB  [upscaling,on-demand,image]",
+          "* No-Size-Model                                sd-cpp           ?GB  [image]"
+        ]
+      }
+    },
+    {
+      "name": "models-all-with-key",
+      "args": ["models", "--all"],
+      "env": {"LEMONADE_API_KEY": "secret"},
+      "mock": {"json": {"object": "list", "data": [
+        {"id": "Qwen-Image-2.1-Turbo-INT8", "recipe": "thenoise", "size": 16.1, "downloaded": true, "labels": ["image", "edit"], "recipe_options": {"cfg_scale": 1, "steps": 8}},
+        {"id": "RealESRGAN-x4plus", "recipe": "sd-cpp", "size": 0.062, "downloaded": true, "labels": ["upscaling", "on-demand", "image"], "recipe_options": {}},
+        {"id": "Remacri-4x-TheNoise", "recipe": "thenoise", "size": 0.07, "downloaded": false, "labels": ["upscaling"], "recipe_options": {}},
+        {"id": "Gemma-4-31B-it-GGUF", "recipe": "llamacpp", "size": 18.2, "downloaded": true, "labels": ["chat", "vision"], "recipe_options": {}}
+      ]}},
+      "expect": {
+        "exit": 0,
+        "request": {"method": "GET", "path": "/v1/models", "query": "show_all=true", "auth": "Bearer secret"},
+        "stdout": [
+          "* Qwen-Image-2.1-Turbo-INT8                    thenoise      16.1GB  [image,edit]",
+          "* RealESRGAN-x4plus                            sd-cpp       0.062GB  [upscaling,on-demand,image]",
+          "  Remacri-4x-TheNoise                          thenoise      0.07GB  [upscaling]"
+        ]
+      }
+    },
+    {
+      "name": "models-json",
+      "args": ["models", "--json"],
+      "mock": {"json": {"object": "list", "data": [
+        {"id": "Qwen-Image-2.1-Turbo-INT8", "created": 1234567890, "recipe": "thenoise", "size": 16.1, "downloaded": true, "labels": ["image", "edit"], "recipe_options": {"cfg_scale": 1.0, "steps": 8, "soft_pixel_cap": 4194304}},
+        {"id": "Gemma-4-31B-it-GGUF", "recipe": "llamacpp", "size": 18.2, "downloaded": true, "labels": ["chat", "vision"], "recipe_options": {"ctx_size": -1}},
+        {"id": "RealESRGAN-x4plus", "recipe": "sd-cpp", "size": 0.062, "downloaded": true, "labels": ["upscaling", "on-demand", "image"], "recipe_options": {}},
+        {"id": "No-Size-Model", "recipe": "sd-cpp", "downloaded": true, "labels": ["image"]}
+      ]}},
+      "expect": {
+        "exit": 0,
+        "request": {"method": "GET", "path": "/v1/models", "query": null, "auth": null},
+        "stdout_json": [
+          {"id": "Qwen-Image-2.1-Turbo-INT8", "recipe": "thenoise", "size": 16.1, "labels": ["image", "edit"], "downloaded": true, "recipe_options": {"cfg_scale": 1, "steps": 8, "soft_pixel_cap": 4194304}},
+          {"id": "RealESRGAN-x4plus", "recipe": "sd-cpp", "size": 0.062, "labels": ["upscaling", "on-demand", "image"], "downloaded": true, "recipe_options": {}},
+          {"id": "No-Size-Model", "recipe": "sd-cpp", "size": null, "labels": ["image"], "downloaded": true, "recipe_options": {}}
+        ],
+        "stdout_contains": ["\"cfg_scale\": 1,"],
+        "stdout_not_contains": ["1.0"]
+      }
+    },
+    {
+      "name": "models-trailing-slash",
+      "args": ["models", "--json"],
+      "env": {"LEMONADE_URL": "@url/"},
+      "mock": {"json": {"object": "list", "data": []}},
+      "expect": {"exit": 0, "request": {"method": "GET", "path": "/v1/models", "query": null, "auth": null}, "stdout_json": []}
+    },
+    {
+      "name": "models-refused",
+      "args": ["models"],
+      "mock": {"refused": true},
+      "expect": {"exit": 1, "request": null, "stdout": [], "stderr": "ERROR: cannot reach @url: connection refused", "files": []}
+    },
+    {
+      "name": "models-bad-timeout-env",
+      "args": ["models"],
+      "env": {"LEMONADE_TIMEOUT": "abc"},
+      "mock": {"json": {"object": "list", "data": []}},
+      "expect": {"exit": 2, "error": "LEMONADE_TIMEOUT must be between 0.0001 and 9007199254740991 seconds, got 'abc'", "stdout": []}
+    },
+
+    {
+      "name": "generate-minimal",
+      "args": ["generate", "--model", "M", "--prompt", "a fox in the snow"],
+      "mock": {"images": ["@big"]},
+      "expect": {
+        "exit": 0,
+        "request": {"method": "POST", "path": "/v1/images/generations", "auth": null,
+                    "json": {"model": "M", "prompt": "a fox in the snow", "response_format": "b64_json"}},
+        "stdout": ["@out:lemonade-generate-@ts-1.png"],
+        "files": [{"name": "lemonade-generate-@ts-1.png", "sha256": "@big"}]
+      }
+    },
+    {
+      "name": "generate-all-options",
+      "args": ["generate", "--model", "M", "--prompt", "a fox", "--size", "1024x768", "--steps", "8", "--cfg", "2.5", "--seed", "42", "--n", "3", "--out-dir", "out"],
+      "mock": {"images": ["@big", "@png2", "@png3"]},
+      "expect": {
+        "exit": 0,
+        "request": {"method": "POST", "path": "/v1/images/generations", "auth": null,
+                    "json": {"model": "M", "prompt": "a fox", "size": "1024x768", "steps": 8, "cfg_scale": 2.5, "seed": 42, "n": 3, "response_format": "b64_json"}},
+        "stdout": ["@out:out/lemonade-generate-@ts-1.png", "@out:out/lemonade-generate-@ts-2.png", "@out:out/lemonade-generate-@ts-3.png"],
+        "files": [
+          {"name": "out/lemonade-generate-@ts-1.png", "sha256": "@big"},
+          {"name": "out/lemonade-generate-@ts-2.png", "sha256": "@png2"},
+          {"name": "out/lemonade-generate-@ts-3.png", "sha256": "@png3"}
+        ]
+      }
+    },
+    {
+      "name": "generate-cfg-integral",
+      "args": ["generate", "--model", "M", "--prompt", "p", "--cfg", "7", "--steps", "20", "--seed", "-5", "--out", "out.png"],
+      "mock": {"images": ["@big"]},
+      "expect": {
+        "exit": 0,
+        "request": {"method": "POST", "path": "/v1/images/generations", "auth": null,
+                    "json": {"model": "M", "prompt": "p", "steps": 20, "cfg_scale": 7, "seed": -5, "response_format": "b64_json"},
+                    "body_contains": ["\"cfg_scale\":7"]},
+        "stdout": ["@out:out.png"],
+        "files": [{"name": "out.png", "sha256": "@big"}]
+      }
+    },
+    {
+      "name": "generate-prompt-file",
+      "args": ["generate", "--model", "M", "--prompt-file", "@promptfile", "--out", "out.png"],
+      "mock": {"images": ["@big"]},
+      "expect": {
+        "exit": 0,
+        "request": {"method": "POST", "path": "/v1/images/generations", "auth": null,
+                    "json": {"model": "M", "prompt": "  line one  \n line two", "response_format": "b64_json"}},
+        "stdout": ["@out:out.png"],
+        "files": [{"name": "out.png", "sha256": "@big"}]
+      }
+    },
+    {
+      "name": "generate-prompt-and-file",
+      "args": ["generate", "--model", "M", "--prompt", "p", "--prompt-file", "@promptfile"],
+      "mock": {"images": ["@big"]},
+      "expect": {"exit": 2, "error": "argument --prompt-file: not allowed with argument --prompt", "stdout": []}
+    },
+    {
+      "name": "generate-no-prompt",
+      "args": ["generate", "--model", "M"],
+      "mock": {"images": ["@big"]},
+      "expect": {"exit": 2, "error": "one of the arguments --prompt --prompt-file is required", "stdout": []}
+    },
+    {
+      "name": "generate-no-model",
+      "args": ["generate", "--prompt", "p"],
+      "mock": {"images": ["@big"]},
+      "expect": {"exit": 2, "error": "--model is required; list model ids with: lemonade_images models", "stdout": []}
+    },
+    {
+      "name": "generate-bad-size",
+      "args": ["generate", "--model", "M", "--prompt", "p", "--size", "1024"],
+      "mock": {"images": ["@big"]},
+      "expect": {"exit": 2, "error": "argument --size: invalid size value: '1024'", "stdout": []}
+    },
+    {
+      "name": "generate-zero-size",
+      "args": ["generate", "--model", "M", "--prompt", "p", "--size", "0x10"],
+      "mock": {"images": ["@big"]},
+      "expect": {"exit": 2, "error": "argument --size: invalid size value: '0x10'", "stdout": []}
+    },
+    {
+      "name": "generate-steps-not-int",
+      "args": ["generate", "--model", "M", "--prompt", "p", "--steps", "x"],
+      "mock": {"images": ["@big"]},
+      "expect": {"exit": 2, "error": "argument --steps: invalid int value: 'x'", "stdout": []}
+    },
+    {
+      "name": "generate-steps-zero",
+      "args": ["generate", "--model", "M", "--prompt", "p", "--steps", "0"],
+      "mock": {"images": ["@big"]},
+      "expect": {"exit": 2, "error": "argument --steps: must be 1 or more", "stdout": []}
+    },
+    {
+      "name": "generate-cfg-zero",
+      "args": ["generate", "--model", "M", "--prompt", "p", "--cfg", "0"],
+      "mock": {"images": ["@big"]},
+      "expect": {"exit": 2, "error": "argument --cfg: must be 0.0001 or more", "stdout": []}
+    },
+    {
+      "name": "generate-cfg-not-number",
+      "args": ["generate", "--model", "M", "--prompt", "p", "--cfg", "abc"],
+      "mock": {"images": ["@big"]},
+      "expect": {"exit": 2, "error": "argument --cfg: invalid float value: 'abc'", "stdout": []}
+    },
+    {
+      "name": "generate-n-too-big",
+      "args": ["generate", "--model", "M", "--prompt", "p", "--n", "11"],
+      "mock": {"images": ["@big"]},
+      "expect": {"exit": 2, "error": "argument --n: must be between 1 and 10", "stdout": []}
+    },
+    {
+      "name": "generate-n-zero",
+      "args": ["generate", "--model", "M", "--prompt", "p", "--n", "0"],
+      "mock": {"images": ["@big"]},
+      "expect": {"exit": 2, "error": "argument --n: must be between 1 and 10", "stdout": []}
+    },
+    {
+      "name": "generate-seed-not-int",
+      "args": ["generate", "--model", "M", "--prompt", "p", "--seed", "1.5"],
+      "mock": {"images": ["@big"]},
+      "expect": {"exit": 2, "error": "argument --seed: invalid int value: '1.5'", "stdout": []}
+    },
+    {
+      "name": "generate-out-with-n",
+      "args": ["generate", "--model", "M", "--prompt", "p", "--n", "2", "--out", "a.png"],
+      "mock": {"images": ["@big", "@png2"]},
+      "expect": {"exit": 2, "error": "--out can only be used when --n is 1", "stdout": []}
+    },
+    {
+      "name": "generate-out-and-outdir",
+      "args": ["generate", "--model", "M", "--prompt", "p", "--out", "a.png", "--out-dir", "b"],
+      "mock": {"images": ["@big"]},
+      "expect": {"exit": 2, "error": "argument --out-dir: not allowed with argument --out", "stdout": []}
+    },
+    {
+      "name": "generate-out-named",
+      "args": ["generate", "--model", "M", "--prompt", "p", "--out", "out.png"],
+      "pre_files": ["out.png"],
+      "mock": {"images": ["@big"]},
+      "expect": {
+        "exit": 0,
+        "request": {"method": "POST", "path": "/v1/images/generations", "auth": null,
+                    "json": {"model": "M", "prompt": "p", "response_format": "b64_json"}},
+        "stdout": ["@out:out.png"],
+        "files": [{"name": "out.png", "sha256": "@big"}]
+      }
+    },
+    {
+      "name": "generate-json",
+      "args": ["generate", "--model", "M", "--prompt", "p", "--out", "out.png", "--json"],
+      "mock": {"images": ["@big"]},
+      "expect": {
+        "exit": 0,
+        "stdout_json": {"model": "M", "created": 1700000000, "files": [{"path": "@out:out.png", "width": 1024, "height": 1024}]},
+        "files": [{"name": "out.png", "sha256": "@big"}]
+      }
+    },
+    {
+      "name": "generate-unknown-option",
+      "args": ["generate", "--model", "M", "--prompt", "p", "--foo", "bar"],
+      "mock": {"images": ["@big"]},
+      "expect": {"exit": 2, "error": "unrecognized arguments: --foo bar", "stdout": []}
+    },
+    {
+      "name": "generate-404",
+      "args": ["generate", "--model", "M", "--prompt", "p"],
+      "mock": {"status": 404, "body": "{\"error\":{\"message\":\"Model 'M' not found in registry\",\"type\":\"not_found\"}}"},
+      "expect": {"exit": 1, "stdout": [], "files": [],
+                 "stderr": "ERROR: 404 POST /v1/images/generations: {\"error\":{\"message\":\"Model 'M' not found in registry\",\"type\":\"not_found\"}}"}
+    },
+    {
+      "name": "generate-400",
+      "args": ["generate", "--model", "M", "--prompt", "p", "--size", "1024x1024"],
+      "mock": {"status": 400, "body": "{\"error\":{\"type\":\"invalid_argument\",\"message\":\"invalid_argument: size\"}}"},
+      "expect": {"exit": 1, "stdout": [], "files": [],
+                 "stderr": "ERROR: 400 POST /v1/images/generations: {\"error\":{\"type\":\"invalid_argument\",\"message\":\"invalid_argument: size\"}}"}
+    },
+    {
+      "name": "generate-no-image",
+      "args": ["generate", "--model", "M", "--prompt", "p"],
+      "mock": {"images": []},
+      "expect": {"exit": 1, "stdout": [], "files": [], "stderr": "ERROR: response held no usable image"}
+    },
+    {
+      "name": "generate-bad-base64",
+      "args": ["generate", "--model", "M", "--prompt", "p"],
+      "mock": {"status": 200, "raw_json": "{\"created\":1700000000,\"data\":[{\"b64_json\":\"not*base64\"}]}"},
+      "expect": {"exit": 1, "stdout": [], "files": [], "stderr": "ERROR: response held no usable image"}
+    },
+    {
+      "name": "generate-non-json",
+      "args": ["generate", "--model", "M", "--prompt", "p"],
+      "mock": {"status": 200, "body": "oops"},
+      "expect": {"exit": 1, "stdout": [], "files": [], "stderr": "ERROR: response was not JSON"}
+    },
+    {
+      "name": "generate-truncated-body",
+      "args": ["generate", "--model", "M", "--prompt", "p"],
+      "mock": {"status": 500, "body_repeat": ["x", 5000]},
+      "expect": {"exit": 1, "stdout": [], "files": [], "stderr": "ERROR: 500 POST /v1/images/generations: @x2000"}
+    },
+    {
+      "name": "generate-timeout",
+      "args": ["generate", "--model", "M", "--prompt", "p"],
+      "env": {"LEMONADE_TIMEOUT": "1"},
+      "mock": {"hang": true},
+      "expect": {"exit": 1, "stdout": [], "files": [], "stderr_prefix": "ERROR: timeout after 1 s waiting for POST /v1/images/generations on @url"}
+    },
+    {
+      "name": "generate-refused",
+      "args": ["generate", "--model", "M", "--prompt", "p"],
+      "mock": {"refused": true},
+      "expect": {"exit": 1, "request": null, "stdout": [], "files": [], "stderr_prefix": "ERROR: cannot reach @url"}
+    },
+    {
+      "name": "unknown-command",
+      "args": ["frobnicate"],
+      "mock": {"images": ["@big"]},
+      "expect": {"exit": 2, "error": "argument command: invalid choice: 'frobnicate' (choose from models, generate, edit, variation, upscale)", "stdout": []}
+    },
+    {
+      "name": "no-command",
+      "args": [],
+      "mock": {"images": ["@big"]},
+      "expect": {"exit": 2, "error": "the following arguments are required: command", "stdout": []}
+    },
+
+    {
+      "name": "edit-single",
+      "args": ["edit", "--model", "M", "--image", "@png", "--prompt", "a fox wearing a red scarf", "--out", "out.png"],
+      "mock": {"images": ["@big"]},
+      "expect": {
+        "exit": 0,
+        "request": {"method": "POST", "path": "/v1/images/edits", "auth": null, "multipart": [
+          {"name": "model", "value": "M"},
+          {"name": "prompt", "value": "a fox wearing a red scarf"},
+          {"name": "response_format", "value": "b64_json"},
+          {"name": "image", "filename": "ref.png", "type": "image/png", "sha256": "@png"}
+        ]},
+        "stdout": ["@out:out.png"],
+        "files": [{"name": "out.png", "sha256": "@big"}]
+      }
+    },
+    {
+      "name": "edit-two-refs-order",
+      "args": ["edit", "--model", "M", "--image", "@png", "--image", "@jpg", "--prompt", "the woman from <image1> wears the outfit from <image2>", "--steps", "35", "--cfg", "1", "--out", "out.png"],
+      "mock": {"images": ["@big"]},
+      "expect": {
+        "exit": 0,
+        "request": {"method": "POST", "path": "/v1/images/edits", "auth": null, "multipart": [
+          {"name": "model", "value": "M"},
+          {"name": "prompt", "value": "the woman from <image1> wears the outfit from <image2>"},
+          {"name": "steps", "value": "35"},
+          {"name": "cfg_scale", "value": "1"},
+          {"name": "response_format", "value": "b64_json"},
+          {"name": "image[]", "filename": "ref.png", "type": "image/png", "sha256": "@png"},
+          {"name": "image[]", "filename": "ref.jpg", "type": "image/jpeg", "sha256": "@jpg"}
+        ]},
+        "stdout": ["@out:out.png"],
+        "files": [{"name": "out.png", "sha256": "@big"}]
+      }
+    },
+    {
+      "name": "edit-mask",
+      "args": ["edit", "--model", "M", "--image", "@png", "--mask", "@mask", "--prompt", "p", "--out", "out.png"],
+      "mock": {"images": ["@big"]},
+      "expect": {
+        "exit": 0,
+        "request": {"method": "POST", "path": "/v1/images/edits", "auth": null, "multipart": [
+          {"name": "model", "value": "M"},
+          {"name": "prompt", "value": "p"},
+          {"name": "response_format", "value": "b64_json"},
+          {"name": "image", "filename": "ref.png", "type": "image/png", "sha256": "@png"},
+          {"name": "mask", "filename": "mask.png", "type": "image/png", "sha256": "@mask"}
+        ]},
+        "stdout": ["@out:out.png"],
+        "files": [{"name": "out.png", "sha256": "@big"}]
+      }
+    },
+    {
+      "name": "edit-no-image",
+      "args": ["edit", "--model", "M", "--prompt", "p"],
+      "mock": {"images": ["@big"]},
+      "expect": {"exit": 2, "error": "the following arguments are required: --image", "stdout": []}
+    },
+    {
+      "name": "edit-no-model-no-image",
+      "args": ["edit", "--prompt", "p"],
+      "mock": {"images": ["@big"]},
+      "expect": {"exit": 2, "error": "--model is required; list model ids with: lemonade_images models", "stdout": []}
+    },
+    {
+      "name": "edit-gif",
+      "args": ["edit", "--model", "M", "--image", "@gif", "--prompt", "p"],
+      "mock": {"images": ["@big"]},
+      "expect": {"exit": 2, "error": "--image must be a PNG or JPEG; convert it first: @gif", "stdout": []}
+    },
+    {
+      "name": "edit-missing-file",
+      "args": ["edit", "--model", "M", "--image", "missing.png", "--prompt", "p"],
+      "mock": {"images": ["@big"]},
+      "expect": {"exit": 2, "error": "--image file not found: missing.png", "stdout": []}
+    },
+    {
+      "name": "edit-jpeg-mask",
+      "args": ["edit", "--model", "M", "--image", "@png", "--mask", "@jpgmask", "--prompt", "p"],
+      "mock": {"images": ["@big"]},
+      "expect": {"exit": 2, "error": "--mask must be a PNG: @jpgmask", "stdout": []}
+    },
+    {
+      "name": "edit-png-named-jpg",
+      "args": ["edit", "--model", "M", "--image", "@photo", "--prompt", "p", "--out", "out.png"],
+      "mock": {"images": ["@big"]},
+      "expect": {
+        "exit": 0,
+        "request": {"method": "POST", "path": "/v1/images/edits", "auth": null, "multipart": [
+          {"name": "model", "value": "M"},
+          {"name": "prompt", "value": "p"},
+          {"name": "response_format", "value": "b64_json"},
+          {"name": "image", "filename": "photo.jpg", "type": "image/png", "sha256": "@png"}
+        ]},
+        "stdout": ["@out:out.png"],
+        "files": [{"name": "out.png", "sha256": "@big"}]
+      }
+    },
+    {
+      "name": "edit-out-with-n",
+      "args": ["edit", "--model", "M", "--image", "@png", "--prompt", "p", "--n", "2", "--out", "a.png"],
+      "mock": {"images": ["@big", "@png2"]},
+      "expect": {"exit": 2, "error": "--out can only be used when --n is 1", "stdout": []}
+    },
+    {
+      "name": "edit-three-images-json",
+      "args": ["edit", "--model", "M", "--image", "@png", "--prompt", "p", "--n", "3", "--json"],
+      "mock": {"images": ["@big", "@png2", "@png3"]},
+      "expect": {
+        "exit": 0,
+        "request": {"method": "POST", "path": "/v1/images/edits", "auth": null, "multipart": [
+          {"name": "model", "value": "M"},
+          {"name": "prompt", "value": "p"},
+          {"name": "n", "value": "3"},
+          {"name": "response_format", "value": "b64_json"},
+          {"name": "image", "filename": "ref.png", "type": "image/png", "sha256": "@png"}
+        ]},
+        "stdout_json": {"model": "M", "created": 1700000000, "files": [
+          {"path": "@out:lemonade-edit-@ts-1.png", "width": 1024, "height": 1024},
+          {"path": "@out:lemonade-edit-@ts-2.png", "width": 2, "height": 1},
+          {"path": "@out:lemonade-edit-@ts-3.png", "width": 1, "height": 2}
+        ]},
+        "files": [
+          {"name": "lemonade-edit-@ts-1.png", "sha256": "@big"},
+          {"name": "lemonade-edit-@ts-2.png", "sha256": "@png2"},
+          {"name": "lemonade-edit-@ts-3.png", "sha256": "@png3"}
+        ]
+      }
+    },
+    {
+      "name": "edit-no-size-json",
+      "args": ["edit", "--model", "M", "--image", "@png", "--prompt", "p", "--out", "out.png", "--json"],
+      "env": {"LEMONADE_API_KEY": "k1"},
+      "mock": {"images": ["@big"]},
+      "expect": {
+        "exit": 0,
+        "request": {"method": "POST", "path": "/v1/images/edits", "auth": "Bearer k1", "multipart": [
+          {"name": "model", "value": "M"},
+          {"name": "prompt", "value": "p"},
+          {"name": "response_format", "value": "b64_json"},
+          {"name": "image", "filename": "ref.png", "type": "image/png", "sha256": "@png"}
+        ]},
+        "stdout_json": {"model": "M", "created": 1700000000, "files": [{"path": "@out:out.png", "width": 1024, "height": 1024}]},
+        "files": [{"name": "out.png", "sha256": "@big"}]
+      }
+    },
+    {
+      "name": "edit-400",
+      "args": ["edit", "--model", "M", "--image", "@png", "--prompt", "p"],
+      "mock": {"status": 400, "body": "{\"error\":{\"message\":\"backend refused the request\",\"type\":\"backend_error\"}}"},
+      "expect": {"exit": 1, "stdout": [], "files": [],
+                 "stderr": "ERROR: 400 POST /v1/images/edits: {\"error\":{\"message\":\"backend refused the request\",\"type\":\"backend_error\"}}"}
+    },
+
+    {
+      "name": "variation-shape",
+      "args": ["variation", "--model", "M", "--image", "@png", "--out", "out.png"],
+      "mock": {"images": ["@big"]},
+      "expect": {
+        "exit": 0,
+        "request": {"method": "POST", "path": "/v1/images/variations", "auth": null, "multipart": [
+          {"name": "model", "value": "M"},
+          {"name": "response_format", "value": "b64_json"},
+          {"name": "image", "filename": "ref.png", "type": "image/png", "sha256": "@png"}
+        ]},
+        "stdout": ["@out:out.png"],
+        "files": [{"name": "out.png", "sha256": "@big"}]
+      }
+    },
+    {
+      "name": "variation-size-n2",
+      "args": ["variation", "--model", "M", "--image", "@png", "--size", "1024x768", "--n", "2"],
+      "mock": {"images": ["@big", "@png2"]},
+      "expect": {
+        "exit": 0,
+        "request": {"method": "POST", "path": "/v1/images/variations", "auth": null, "multipart": [
+          {"name": "model", "value": "M"},
+          {"name": "size", "value": "1024x768"},
+          {"name": "n", "value": "2"},
+          {"name": "response_format", "value": "b64_json"},
+          {"name": "image", "filename": "ref.png", "type": "image/png", "sha256": "@png"}
+        ]},
+        "stdout": ["@out:lemonade-variation-@ts-1.png", "@out:lemonade-variation-@ts-2.png"],
+        "files": [
+          {"name": "lemonade-variation-@ts-1.png", "sha256": "@big"},
+          {"name": "lemonade-variation-@ts-2.png", "sha256": "@png2"}
+        ]
+      }
+    },
+    {
+      "name": "variation-two-images",
+      "args": ["variation", "--model", "M", "--image", "@png", "--image", "@jpg"],
+      "mock": {"images": ["@big"]},
+      "expect": {"exit": 2, "error": "variation takes exactly one --image", "stdout": []}
+    },
+    {
+      "name": "variation-sampling-option",
+      "args": ["variation", "--model", "M", "--image", "@png", "--steps", "4"],
+      "mock": {"images": ["@big"]},
+      "expect": {"exit": 2, "error": "unrecognized arguments: --steps 4", "stdout": []}
+    },
+    {
+      "name": "variation-prompt-option",
+      "args": ["variation", "--model", "M", "--image", "@png", "--prompt", "x"],
+      "mock": {"images": ["@big"]},
+      "expect": {"exit": 2, "error": "unrecognized arguments: --prompt x", "stdout": []}
+    },
+    {
+      "name": "variation-jpeg",
+      "args": ["variation", "--model", "M", "--image", "@jpg", "--out", "out.png"],
+      "mock": {"images": ["@big"]},
+      "expect": {
+        "exit": 0,
+        "request": {"method": "POST", "path": "/v1/images/variations", "auth": null, "multipart": [
+          {"name": "model", "value": "M"},
+          {"name": "response_format", "value": "b64_json"},
+          {"name": "image", "filename": "ref.jpg", "type": "image/jpeg", "sha256": "@jpg"}
+        ]},
+        "stdout": ["@out:out.png"],
+        "files": [{"name": "out.png", "sha256": "@big"}]
+      }
+    },
+    {
+      "name": "variation-unsupported-backend",
+      "args": ["variation", "--model", "T", "--image", "@png", "--out", "out.png"],
+      "mock": {"status": 500, "body": "{\"error\":{\"message\":\"Image variations not supported by thenoise\",\"type\":\"unsupported_operation\"}}"},
+      "expect": {"exit": 1, "stdout": [], "files": [],
+                 "stderr": "ERROR: 500 POST /v1/images/variations: {\"error\":{\"message\":\"Image variations not supported by thenoise\",\"type\":\"unsupported_operation\"}}"}
+    },
+
+    {
+      "name": "upscale-png",
+      "args": ["upscale", "--model", "U", "--image", "@png", "--out", "out.png"],
+      "mock": {"images": ["@big"]},
+      "expect": {
+        "exit": 0,
+        "request": {"method": "POST", "path": "/v1/images/upscale", "auth": null,
+                    "json": {"model": "U", "image": "@b64:@png"}},
+        "stdout": ["@out:out.png"],
+        "files": [{"name": "out.png", "sha256": "@big"}]
+      }
+    },
+    {
+      "name": "upscale-jpeg",
+      "args": ["upscale", "--model", "U", "--image", "@jpg", "--out", "out.png"],
+      "mock": {"images": ["@big"]},
+      "expect": {
+        "exit": 0,
+        "request": {"method": "POST", "path": "/v1/images/upscale", "auth": null,
+                    "json": {"model": "U", "image": "@b64:@jpg"}},
+        "stdout": ["@out:out.png"],
+        "files": [{"name": "out.png", "sha256": "@big"}]
+      }
+    },
+    {
+      "name": "upscale-size-option",
+      "args": ["upscale", "--model", "U", "--image", "@png", "--size", "2x2"],
+      "mock": {"images": ["@big"]},
+      "expect": {"exit": 2, "error": "unrecognized arguments: --size 2x2", "stdout": []}
+    },
+    {
+      "name": "upscale-n-option",
+      "args": ["upscale", "--model", "U", "--image", "@png", "--n", "2"],
+      "mock": {"images": ["@big"]},
+      "expect": {"exit": 2, "error": "unrecognized arguments: --n 2", "stdout": []}
+    },
+    {
+      "name": "upscale-missing-file",
+      "args": ["upscale", "--model", "U", "--image", "nope.png"],
+      "mock": {"images": ["@big"]},
+      "expect": {"exit": 2, "error": "--image file not found: nope.png", "stdout": []}
+    },
+    {
+      "name": "upscale-two-images",
+      "args": ["upscale", "--model", "U", "--image", "@png", "--image", "@png2"],
+      "mock": {"images": ["@big"]},
+      "expect": {"exit": 2, "error": "upscale takes exactly one --image", "stdout": []}
+    },
+    {
+      "name": "upscale-json-dims",
+      "args": ["upscale", "--model", "U", "--image", "@png", "--out", "big.png", "--json"],
+      "mock": {"images": ["@big"]},
+      "expect": {
+        "exit": 0,
+        "stdout_json": {"model": "U", "created": 1700000000, "files": [{"path": "@out:big.png", "width": 1024, "height": 1024}]},
+        "files": [{"name": "big.png", "sha256": "@big"}]
+      }
+    },
+    {
+      "name": "upscale-400-no-label",
+      "args": ["upscale", "--model", "M", "--image", "@png"],
+      "mock": {"status": 400, "body": "{\"error\":{\"message\":\"model has no upscaling label\",\"type\":\"invalid_argument\"}}"},
+      "expect": {"exit": 1, "stdout": [], "files": [],
+                 "stderr": "ERROR: 400 POST /v1/images/upscale: {\"error\":{\"message\":\"model has no upscaling label\",\"type\":\"invalid_argument\"}}"}
+    },
+    {
+      "name": "models-abbreviated-option",
+      "args": ["models", "--js"],
+      "mock": {"json": {"object": "list", "data": []}},
+      "expect": {"exit": 2, "error": "unrecognized arguments: --js", "stdout": []}
+    },
+    {
+      "name": "generate-abbreviated-model",
+      "args": ["generate", "--mod", "M", "--prompt", "p"],
+      "mock": {"images": ["@big"]},
+      "expect": {"exit": 2, "error": "--model is required; list model ids with: lemonade_images models", "stdout": []}
+    },
+    {
+      "name": "generate-ambiguous-prefix",
+      "args": ["generate", "--model", "M", "--prompt", "p", "--s", "4x4"],
+      "mock": {"images": ["@big"]},
+      "expect": {"exit": 2, "error": "unrecognized arguments: --s 4x4", "stdout": []}
+    },
+    {
+      "name": "variation-no-model",
+      "args": ["variation", "--image", "@png"],
+      "mock": {"images": ["@big"]},
+      "expect": {"exit": 2, "error": "--model is required; list model ids with: lemonade_images models", "stdout": []}
+    },
+    {
+      "name": "models-refused-localhost",
+      "args": ["models"],
+      "mock": {"refused": "localhost"},
+      "expect": {"exit": 1, "request": null, "stdout": [], "stderr": "ERROR: cannot reach @url: connection refused", "files": []}
+    },
+    {
+      "name": "generate-seed-too-large",
+      "args": ["generate", "--model", "M", "--prompt", "p", "--seed", "9007199254740992"],
+      "mock": {"images": ["@big"]},
+      "expect": {"exit": 2, "error": "argument --seed: must be between -9007199254740991 and 9007199254740991", "stdout": []}
+    },
+    {
+      "name": "generate-steps-too-large",
+      "args": ["generate", "--model", "M", "--prompt", "p", "--steps", "99999999999999999999"],
+      "mock": {"images": ["@big"]},
+      "expect": {"exit": 2, "error": "argument --steps: must be between -9007199254740991 and 9007199254740991", "stdout": []}
+    },
+    {
+      "name": "generate-cfg-tiny",
+      "args": ["generate", "--model", "M", "--prompt", "p", "--cfg", "0.00001"],
+      "mock": {"images": ["@big"]},
+      "expect": {"exit": 2, "error": "argument --cfg: must be 0.0001 or more", "stdout": []}
+    },
+    {
+      "name": "generate-cfg-too-large",
+      "args": ["generate", "--model", "M", "--prompt", "p", "--cfg", "1e16"],
+      "mock": {"images": ["@big"]},
+      "expect": {"exit": 2, "error": "argument --cfg: must be 9007199254740991 or less", "stdout": []}
+    },
+    {
+      "name": "generate-number-limits",
+      "args": ["generate", "--model", "M", "--prompt", "p", "--cfg", "0.0001", "--steps", "9007199254740991", "--seed", "-9007199254740991", "--out", "o.png"],
+      "mock": {"images": ["@big"]},
+      "expect": {
+        "exit": 0,
+        "request": {"method": "POST", "path": "/v1/images/generations", "auth": null,
+                    "json": {"model": "M", "prompt": "p", "steps": 9007199254740991, "cfg_scale": 0.0001, "seed": -9007199254740991, "response_format": "b64_json"},
+                    "body_contains": ["\"steps\":9007199254740991", "\"cfg_scale\":0.0001", "\"seed\":-9007199254740991"]},
+        "stdout": ["@out:o.png"],
+        "files": [{"name": "o.png", "sha256": "@big"}]
+      }
+    },
+    {
+      "name": "edit-cfg-exponent-notation",
+      "args": ["edit", "--model", "M", "--image", "@png", "--prompt", "p", "--cfg", "1e-3", "--out", "o.png"],
+      "mock": {"images": ["@big"]},
+      "expect": {
+        "exit": 0,
+        "request": {"method": "POST", "path": "/v1/images/edits", "auth": null, "multipart": [
+          {"name": "model", "value": "M"},
+          {"name": "prompt", "value": "p"},
+          {"name": "cfg_scale", "value": "0.001"},
+          {"name": "response_format", "value": "b64_json"},
+          {"name": "image", "filename": "ref.png", "type": "image/png", "sha256": "@png"}
+        ]},
+        "stdout": ["@out:o.png"],
+        "files": [{"name": "o.png", "sha256": "@big"}]
+      }
+    },
+    {
+      "name": "models-timeout-tiny",
+      "args": ["models"],
+      "env": {"LEMONADE_TIMEOUT": "0.00001"},
+      "mock": {"json": {"object": "list", "data": []}},
+      "expect": {"exit": 2, "error": "LEMONADE_TIMEOUT must be between 0.0001 and 9007199254740991 seconds, got '0.00001'", "stdout": []}
+    },
+    {
+      "name": "generate-default-name-collision",
+      "args": ["generate", "--model", "M", "--prompt", "p"],
+      "pre_files": ["lemonade-generate-@ts0-1.png", "lemonade-generate-@ts1-1.png", "lemonade-generate-@ts2-1.png"],
+      "mock": {"images": ["@big"]},
+      "expect": {
+        "exit": 0,
+        "stdout": ["@out:lemonade-generate-@ts-2.png"],
+        "files": [
+          {"name": "lemonade-generate-@ts0-1.png", "sha256": "@pre"},
+          {"name": "lemonade-generate-@ts1-1.png", "sha256": "@pre"},
+          {"name": "lemonade-generate-@ts2-1.png", "sha256": "@pre"},
+          {"name": "lemonade-generate-@ts-2.png", "sha256": "@big"}
+        ]
+      }
+    }
+  ]
+}

@@ -1,0 +1,27 @@
+# Python bytecode caches. The documented test command passes -B so that the
+# skill directory stays clean; anything else that imports the client writes them.
+__pycache__/
+*.py[cod]
+
+# Virtual environments
+.venv/
+
+# Node.js dependencies. The clients are built on the standard library alone.
+node_modules/
+
+# Images the client writes under its default name
+# (lemonade-<command>-<UTC timestamp>-<n>.png) when it runs from this repository
+lemonade-*.png
+
+# Secrets. The clients read LEMONADE_API_KEY from the environment; a .env file
+# dropped in here must never be committed.
+.env
+.env.*
+!.env.example
+
+# Editors and operating systems
+.idea/
+*.swp
+*~
+.DS_Store
+Thumbs.db
